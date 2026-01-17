@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#09090B">
+    <title>InvestTracker</title>
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%2310B981' width='100' height='100' rx='20'/><text x='50' y='68' text-anchor='middle' font-size='50' fill='white'>📈</text></svg>">
+    <link rel="manifest" href="data:application/json,%7B%22name%22%3A%22InvestTracker%22%2C%22short_name%22%3A%22Invest%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%2309090B%22%2C%22theme_color%22%3A%22%2310B981%22%7D">
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/recharts@2.10.3/umd/Recharts.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        html, body, #root { height: 100%; width: 100%; }
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #09090B; }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        const { PieChart, Pie, Cell, ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } = Recharts;
+
+        const COLORS = {
+            accent: '#10B981', accentDark: '#059669', warning: '#EF4444',
+            usa: '#3B82F6', spain: '#F59E0B', stocks: '#8B5CF6',
+            funds: '#06B6D4', etfs: '#EC4899', bg: '#09090B',
+            card: '#18181B', cardHover: '#27272A', border: '#3F3F46',
+            text: '#FAFAFA', textMuted: '#A1A1AA',
+        };
+
+        const STORAGE_KEY = 'investment-tracker-data';
+
+        const Icon = ({ name, size = 24, color = 'currentColor', style = {} }) => {
+            const ref = React.useRef();
+            useEffect(() => {
+                if (ref.current && lucide[name]) {
+                    ref.current.innerHTML = '';
+                    const svg = lucide.createElement(lucide[name]);
+                    svg.setAttribute('width', size);
+                    svg.setAttribute('height', size);
+                    svg.setAttribute('stroke', color);
+                    ref.current.appendChild(svg);
+                }
+            }, [name, size, color]);
+            return <span ref={ref} style={{ display: 'inline-flex', ...style }} />;
+        };
+
+        const generateHistoricalData = (baseValue, months = 12) => {
+            const data = [];
+            let value = baseValue * 0.8;
+            for (let i = months; i >= 0; i--) {
+                const date = new Date();
+                date.setMonth(date.getMonth() - i);
+                value = value * (1 + (Math.random() * 0.06 - 0.015));
+                data.push({ month: date.toLocaleDateString('es-ES', { month: 'short' }), value: Math.round(value) });
+            }
+            return data;
+        };
+
+        const defaultInvestments = [
+            { id: 1, name: 'Apple Inc.', ticker: 'AAPL', type: 'stocks', market: 'usa', quantity: 25, avgPrice: 145.50, currentPrice: 178.72, currency: 'USD' },
+            { id: 2, name: 'Microsoft Corp.', ticker: 'MSFT', type: 'stocks', market: 'usa', quantity: 15, avgPrice: 280.00, currentPrice: 378.91, currency: 'USD' },
+            { id: 3, name: 'Inditex', ticker: 'ITX', type: 'stocks', market: 'spain', quantity: 100, avgPrice: 28.50, currentPrice: 44.82, currency: 'EUR' },
+            { id: 4, name: 'Iberdrola', ticker: 'IBE', type: 'stocks', market: 'spain', quantity: 200, avgPrice: 10.20, currentPrice: 12.45, currency: 'EUR' },
+            { id: 5, name: 'Vanguard S&P 500', ticker: 'VOO', type: 'etfs', market: 'usa', quantity: 10, avgPrice: 380.00, currentPrice: 436.28, currency: 'USD' },
+            { id: 6, name: 'iShares MSCI Europe', ticker: 'IMAE', type: 'etfs', market: 'spain', quantity: 50, avgPrice: 52.30, currentPrice: 58.15, currency: 'EUR' },
+            { id: 7, name: 'Amundi MSCI World', ticker: 'CW8', type: 'funds', market: 'spain', quantity: 30, avgPrice: 420.00, currentPrice: 485.60, currency: 'EUR' },
+        ];
+
+        const EUR_USD = 1.08;
+
+        function InvestmentTracker() {
+            const [investments, setInvestments] = useState([]);
+            const [filterType, setFilterType] = useState('all');
+            const [filterMarket, setFilterMarket] = useState('all');
+            const [searchTerm, setSearchTerm] = useState('');
+            const [showAddModal, setShowAddModal] = useState(false);
+            const [editingInvestment, setEditingInvestment] = useState(null);
+            const [historicalData, setHistoricalData] = useState([]);
+            const [selectedCurrency, setSelectedCurrency] = useState('EUR');
+            const [mobileView, setMobileView] = useState('dashboard');
+            const [selectedInvestment, setSelectedInvestment] = useState(null);
+            const [isLoading, setIsLoading] = useState(true);
+            const [isMobile, setIsMobile] = useState(false);
+
+            useEffect(() => {
+                const checkMobile = () => setIsMobile(window.innerWidth <= 768);
+                checkMobile();
+                window.addEventListener('resize', checkMobile);
+                return () => window.removeEventListener('resize', checkMobile);
+            }, []);
+
+            useEffect(() => {
+                try {
+                    const stored = localStorage.getItem(STORAGE_KEY);
+                    if (stored) {
+                        const data = JSON.parse(stored);
+                        setInvestments(data.investments || defaultInvestments);
+                        setSelectedCurrency(data.currency || 'EUR');
+                    } else {
+                        setInvestments(defaultInvestments);
+                    }
+                } catch (error) {
+                    setInvestments(defaultInvestments);
+                }
+                setIsLoading(false);
+            }, []);
+
+            useEffect(() => {
+                if (!isLoading && investments.length > 0) {
+                    try {
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify({ investments, currency: selectedCurrency, lastUpdated: new Date().toISOString() }));
+                    } catch (error) {
+                        console.error('Error saving:', error);
+                    }
+                }
+            }, [investments, selectedCurrency, isLoading]);
+
+            const convertAmount = (amount, fromCurrency) => {
+                if (selectedCurrency === 'EUR') return fromCurrency === 'USD' ? amount / EUR_USD : amount;
+                return fromCurrency === 'EUR' ? amount * EUR_USD : amount;
+            };
+
+            const calculateTotals = () => {
+                let totalValue = 0, totalCost = 0, usaValue = 0, spainValue = 0;
+                const byType = { stocks: 0, etfs: 0, funds: 0 };
+                investments.forEach(inv => {
+                    const value = convertAmount(inv.currentPrice * inv.quantity, inv.currency);
+                    const cost = convertAmount(inv.avgPrice * inv.quantity, inv.currency);
+                    totalValue += value;
+                    totalCost += cost;
+                    if (inv.market === 'usa') usaValue += value;
+                    else spainValue += value;
+                    byType[inv.type] = (byType[inv.type] || 0) + value;
+                });
+                return {
+                    totalValue, totalCost, totalGain: totalValue - totalCost,
+                    totalGainPercent: totalCost > 0 ? ((totalValue - totalCost) / totalCost) * 100 : 0,
+                    usaValue, spainValue,
+                    usaPercent: totalValue > 0 ? (usaValue / totalValue) * 100 : 0,
+                    spainPercent: totalValue > 0 ? (spainValue / totalValue) * 100 : 0,
+                    byType,
+                };
+            };
+
+            const totals = calculateTotals();
+
+            useEffect(() => {
+                if (totals.totalValue > 0) setHistoricalData(generateHistoricalData(totals.totalValue));
+            }, [investments.length]);
+
+            const filteredInvestments = investments.filter(inv => {
+                const matchesType = filterType === 'all' || inv.type === filterType;
+                const matchesMarket = filterMarket === 'all' || inv.market === filterMarket;
+                const matchesSearch = inv.name.toLowerCase().includes(searchTerm.toLowerCase()) || inv.ticker.toLowerCase().includes(searchTerm.toLowerCase());
+                return matchesType && matchesMarket && matchesSearch;
+            });
+
+            const pieData = [
+                { name: 'Acciones', value: totals.byType.stocks || 0, color: COLORS.stocks },
+                { name: 'ETFs', value: totals.byType.etfs || 0, color: COLORS.etfs },
+                { name: 'Fondos', value: totals.byType.funds || 0, color: COLORS.funds },
+            ].filter(d => d.value > 0);
+
+            const marketPieData = [
+                { name: 'USA', value: totals.usaValue, color: COLORS.usa },
+                { name: 'España', value: totals.spainValue, color: COLORS.spain },
+            ].filter(d => d.value > 0);
+
+            const formatCurrency = (amount) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: selectedCurrency, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
+            const formatCurrencyFull = (amount) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: selectedCurrency, minimumFractionDigits: 2 }).format(amount);
+            const formatPercent = (percent) => `${percent >= 0 ? '+' : ''}${percent.toFixed(2)}%`;
+
+            const getInvestmentGain = (inv) => {
+                const value = inv.currentPrice * inv.quantity;
+                const cost = inv.avgPrice * inv.quantity;
+                return { value, cost, gain: value - cost, gainPercent: ((value - cost) / cost) * 100 };
+            };
+
+            const InvestmentCard = ({ investment, onClick }) => {
+                const { gain, gainPercent } = getInvestmentGain(investment);
+                const convertedValue = convertAmount(investment.currentPrice * investment.quantity, investment.currency);
+                return (
+                    <div onClick={onClick} style={{ background: COLORS.card, borderRadius: '16px', padding: '16px', border: `1px solid ${COLORS.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: investment.type === 'stocks' ? COLORS.stocks : investment.type === 'etfs' ? COLORS.etfs : COLORS.funds, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: '700', color: '#fff' }}>
+                                {investment.ticker.slice(0, 3)}
+                            </div>
+                            <div>
+                                <div style={{ fontWeight: '600', color: COLORS.text, fontSize: '15px', marginBottom: '2px' }}>{investment.name}</div>
+                                <div style={{ color: COLORS.textMuted, fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <span>{investment.ticker}</span>
+                                    <span>{investment.market === 'usa' ? '🇺🇸' : '🇪🇸'}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <div>
+                                <div style={{ fontWeight: '600', color: COLORS.text, fontSize: '15px' }}>{formatCurrency(convertedValue)}</div>
+                                <div style={{ fontSize: '13px', fontWeight: '600', color: gain >= 0 ? COLORS.accent : COLORS.warning }}>{formatPercent(gainPercent)}</div>
+                            </div>
+                            <Icon name="ChevronRight" size={20} color={COLORS.textMuted} />
+                        </div>
+                    </div>
+                );
+            };
+
+            const InvestmentDetail = ({ investment }) => {
+                const { value, cost, gain, gainPercent } = getInvestmentGain(investment);
+                const convertedValue = convertAmount(value, investment.currency);
+                const convertedCost = convertAmount(cost, investment.currency);
+                const convertedGain = convertAmount(gain, investment.currency);
+                return (
+                    <div style={{ padding: '20px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
+                            <button onClick={() => { setSelectedInvestment(null); setMobileView('list'); }} style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: '10px', padding: '10px', cursor: 'pointer', color: COLORS.text }}>
+                                <Icon name="ArrowLeft" size={20} color={COLORS.text} />
+                            </button>
+                            <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '700', color: COLORS.text }}>Detalle</h2>
+                        </div>
+                        <div style={{ background: COLORS.card, borderRadius: '20px', padding: '24px', border: `1px solid ${COLORS.border}`, marginBottom: '16px', textAlign: 'center' }}>
+                            <div style={{ width: '72px', height: '72px', borderRadius: '18px', margin: '0 auto 16px', background: investment.type === 'stocks' ? COLORS.stocks : investment.type === 'etfs' ? COLORS.etfs : COLORS.funds, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', fontWeight: '700', color: '#fff' }}>
+                                {investment.ticker.slice(0, 3)}
+                            </div>
+                            <h3 style={{ margin: '0 0 4px', fontSize: '22px', fontWeight: '700', color: COLORS.text }}>{investment.name}</h3>
+                            <p style={{ margin: '0 0 16px', color: COLORS.textMuted, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                                <span>{investment.ticker}</span>
+                                <span style={{ padding: '4px 10px', borderRadius: '6px', background: investment.market === 'usa' ? COLORS.usa + '20' : COLORS.spain + '20', color: investment.market === 'usa' ? COLORS.usa : COLORS.spain, fontSize: '12px', fontWeight: '600' }}>
+                                    {investment.market === 'usa' ? '🇺🇸 USA' : '🇪🇸 España'}
+                                </span>
+                            </p>
+                            <div style={{ fontSize: '36px', fontWeight: '700', marginBottom: '8px', color: COLORS.text }}>{formatCurrencyFull(convertedValue)}</div>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '20px', background: gain >= 0 ? COLORS.accent + '20' : COLORS.warning + '20', color: gain >= 0 ? COLORS.accent : COLORS.warning, fontWeight: '600' }}>
+                                <Icon name={gain >= 0 ? "TrendingUp" : "TrendingDown"} size={18} color={gain >= 0 ? COLORS.accent : COLORS.warning} />
+                                {formatCurrencyFull(convertedGain)} ({formatPercent(gainPercent)})
+                            </div>
+                        </div>
+                        <div style={{ background: COLORS.card, borderRadius: '16px', padding: '20px', border: `1px solid ${COLORS.border}`, marginBottom: '16px' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                                {[
+                                    { label: 'Cantidad', value: investment.quantity },
+                                    { label: 'Tipo', value: investment.type === 'stocks' ? 'Acciones' : investment.type === 'etfs' ? 'ETFs' : 'Fondos' },
+                                    { label: 'Precio Medio', value: `${investment.currency === 'USD' ? '$' : '€'}${investment.avgPrice.toFixed(2)}` },
+                                    { label: 'Precio Actual', value: `${investment.currency === 'USD' ? '$' : '€'}${investment.currentPrice.toFixed(2)}` },
+                                    { label: 'Coste Total', value: formatCurrencyFull(convertedCost) },
+                                    { label: 'Moneda', value: investment.currency },
+                                ].map((item, i) => (
+                                    <div key={i}>
+                                        <div style={{ color: COLORS.textMuted, fontSize: '13px', marginBottom: '4px' }}>{item.label}</div>
+                                        <div style={{ fontWeight: '600', fontSize: '16px', color: COLORS.text }}>{item.value}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                            <button onClick={() => { setEditingInvestment(investment); setShowAddModal(true); }} style={{ padding: '16px', background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: '12px', color: COLORS.text, fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                                <Icon name="Edit2" size={18} color={COLORS.text} /> Editar
+                            </button>
+                            <button onClick={() => { setInvestments(investments.filter(i => i.id !== investment.id)); setSelectedInvestment(null); setMobileView('list'); }} style={{ padding: '16px', background: COLORS.warning + '20', border: `1px solid ${COLORS.warning}40`, borderRadius: '12px', color: COLORS.warning, fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                                <Icon name="Trash2" size={18} color={COLORS.warning} /> Eliminar
+                            </button>
+                        </div>
+                    </div>
+                );
+            };
+
+            const AddEditModal = () => {
+                const [form, setForm] = useState(editingInvestment || { name: '', ticker: '', type: 'stocks', market: 'usa', quantity: '', avgPrice: '', currentPrice: '', currency: 'USD' });
+                const handleSubmit = (e) => {
+                    e.preventDefault();
+                    const newInv = { ...form, id: editingInvestment?.id || Date.now(), quantity: Number(form.quantity), avgPrice: Number(form.avgPrice), currentPrice: Number(form.currentPrice) };
+                    if (editingInvestment) setInvestments(investments.map(i => i.id === editingInvestment.id ? newInv : i));
+                    else setInvestments([...investments, newInv]);
+                    setShowAddModal(false);
+                    setEditingInvestment(null);
+                    if (selectedInvestment) setSelectedInvestment(newInv);
+                };
+                const inputStyle = { width: '100%', padding: '14px 16px', background: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: '12px', color: COLORS.text, fontSize: '16px', outline: 'none', boxSizing: 'border-box' };
+                return (
+                    <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 1000 }}>
+                        <div style={{ background: COLORS.card, borderRadius: '24px 24px 0 0', padding: '24px', width: '100%', maxWidth: '500px', maxHeight: '90vh', overflow: 'auto' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+                                <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '700', color: COLORS.text }}>{editingInvestment ? 'Editar' : 'Nueva Inversión'}</h2>
+                                <button onClick={() => { setShowAddModal(false); setEditingInvestment(null); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: COLORS.textMuted, padding: '8px' }}>
+                                    <Icon name="X" size={24} color={COLORS.textMuted} />
+                                </button>
+                            </div>
+                            <form onSubmit={handleSubmit}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                    <div>
+                                        <label style={{ display: 'block', color: COLORS.textMuted, fontSize: '13px', marginBottom: '8px', fontWeight: '500' }}>Nombre</label>
+                                        <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required style={inputStyle} placeholder="Apple Inc." />
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                                        <div>
+                                            <label style={{ display: 'block', color: COLORS.textMuted, fontSize: '13px', marginBottom: '8px', fontWeight: '500' }}>Ticker</label>
+                                            <input type="text" value={form.ticker} onChange={(e) => setForm({ ...form, ticker: e.target.value.toUpperCase() })} required style={inputStyle} placeholder="AAPL" />
+                                        </div>
+                                        <div>
+                                            <label style={{ display: 'block', color: COLORS.textMuted, fontSize: '13px', marginBottom: '8px', fontWeight: '500' }}>Tipo</label>
+                                            <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} style={{ ...inputStyle, cursor: 'pointer' }}>
+                                                <option value="stocks">Acciones</option>
+                                                <option value="etfs">ETFs</option>
+                                                <option value="funds">Fondos</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                                        <div>
+                                            <label style={{ display: 'block', color: COLORS.textMuted, fontSize: '13px', marginBottom: '8px', fontWeight: '500' }}>Mercado</label>
+                                            <select value={form.market} onChange={(e) => setForm({ ...form, market: e.target.value, currency: e.target.value === 'usa' ? 'USD' : 'EUR' })} style={{ ...inputStyle, cursor: 'pointer' }}>
+                                                <option value="usa">🇺🇸 USA</option>
+                                                <option value="spain">🇪🇸 España</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label style={{ display: 'block', color: COLORS.textMuted, fontSize: '13px', marginBottom: '8px', fontWeight: '500' }}>Cantidad</label>
+                                            <input type="number" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} required min="0" step="any" style={inputStyle} placeholder="100" />
+                                        </div>
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                                        <div>
+                                            <label style={{ display: 'block', color: COLORS.textMuted, fontSize: '13px', marginBottom: '8px', fontWeight: '500' }}>Precio Medio ({form.currency})</label>
+                                            <input type="number" value={form.avgPrice} onChange={(e) => setForm({ ...form, avgPrice: e.target.value })} required min="0" step="0.01" style={inputStyle} placeholder="150.00" />
+                                        </div>
+                                        <div>
+                                            <label style={{ display: 'block', color: COLORS.textMuted, fontSize: '13px', marginBottom: '8px', fontWeight: '500' }}>Precio Actual ({form.currency})</label>
+                                            <input type="number" value={form.currentPrice} onChange={(e) => setForm({ ...form, currentPrice: e.target.value })} required min="0" step="0.01" style={inputStyle} placeholder="178.50" />
+                                        </div>
+                                    </div>
+                                </div>
+                                <button type="submit" style={{ width: '100%', padding: '16px', marginTop: '24px', background: `linear-gradient(135deg, ${COLORS.accent} 0%, ${COLORS.accentDark} 100%)`, border: 'none', borderRadius: '14px', color: '#fff', fontSize: '16px', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                                    <Icon name="Check" size={20} color="#fff" />
+                                    {editingInvestment ? 'Guardar' : 'Añadir'}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                );
+            };
+
+            const StatCard = ({ title, value, subtitle, iconName, trend, color }) => (
+                <div style={{ background: COLORS.card, borderRadius: '14px', padding: '16px', border: `1px solid ${COLORS.border}`, position: 'relative', overflow: 'hidden', flex: 1 }}>
+                    <div style={{ position: 'absolute', top: '-30px', right: '-30px', width: '80px', height: '80px', background: color || COLORS.accent, opacity: 0.1, borderRadius: '50%', filter: 'blur(25px)' }} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                        <span style={{ color: COLORS.textMuted, fontSize: '12px', fontWeight: '500' }}>{title}</span>
+                        {iconName && <Icon name={iconName} size={16} color={color || COLORS.accent} />}
+                    </div>
+                    <div style={{ fontSize: '20px', fontWeight: '700', marginBottom: '4px', color: COLORS.text }}>{value}</div>
+                    {subtitle && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: trend >= 0 ? COLORS.accent : COLORS.warning, fontWeight: '600' }}>
+                            <Icon name={trend >= 0 ? "TrendingUp" : "TrendingDown"} size={14} color={trend >= 0 ? COLORS.accent : COLORS.warning} />
+                            {subtitle}
+                        </div>
+                    )}
+                </div>
+            );
+
+            if (isLoading) {
+                return (
+                    <div style={{ minHeight: '100vh', background: COLORS.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: COLORS.text }}>
+                        <div style={{ textAlign: 'center' }}>
+                            <Icon name="BarChart3" size={48} color={COLORS.accent} />
+                            <p style={{ marginTop: '16px' }}>Cargando...</p>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div style={{ minHeight: '100vh', background: COLORS.bg, color: COLORS.text }}>
+                    <header style={{ padding: '16px 20px', borderBottom: `1px solid ${COLORS.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, background: COLORS.bg, zIndex: 100 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: `linear-gradient(135deg, ${COLORS.accent} 0%, ${COLORS.usa} 100%)`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <Icon name="BarChart3" size={22} color="#fff" />
+                            </div>
+                            <div>
+                                <h1 style={{ margin: 0, fontSize: '18px', fontWeight: '700' }}>InvestTracker</h1>
+                                {!isMobile && <p style={{ margin: 0, color: COLORS.textMuted, fontSize: '12px' }}>Portfolio Manager</p>}
+                            </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <div style={{ display: 'flex', background: COLORS.card, borderRadius: '10px', border: `1px solid ${COLORS.border}`, overflow: 'hidden' }}>
+                                {['EUR', 'USD'].map(curr => (
+                                    <button key={curr} onClick={() => setSelectedCurrency(curr)} style={{ padding: '8px 12px', background: selectedCurrency === curr ? COLORS.accent : 'transparent', border: 'none', color: selectedCurrency === curr ? '#fff' : COLORS.textMuted, fontWeight: '600', cursor: 'pointer', fontSize: '13px' }}>
+                                        {curr === 'EUR' ? '€' : '$'}
+                                    </button>
+                                ))}
+                            </div>
+                            <button onClick={() => setShowAddModal(true)} style={{ padding: '10px', background: COLORS.accent, border: 'none', borderRadius: '10px', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <Icon name="Plus" size={20} color="#fff" />
+                                {!isMobile && <span style={{ fontWeight: '600', fontSize: '14px' }}>Nueva</span>}
+                            </button>
+                        </div>
+                    </header>
+
+                    {isMobile && (
+                        <nav style={{ display: 'flex', gap: '8px', padding: '12px 20px', borderBottom: `1px solid ${COLORS.border}`, overflowX: 'auto' }}>
+                            {[{ id: 'dashboard', label: 'Resumen', icon: 'Wallet' }, { id: 'list', label: 'Inversiones', icon: 'BarChart3' }].map(tab => (
+                                <button key={tab.id} onClick={() => { setMobileView(tab.id); setSelectedInvestment(null); }} style={{ padding: '10px 16px', borderRadius: '10px', border: 'none', background: mobileView === tab.id || (mobileView === 'detail' && tab.id === 'list') ? COLORS.accent : COLORS.card, color: mobileView === tab.id || (mobileView === 'detail' && tab.id === 'list') ? '#fff' : COLORS.textMuted, fontWeight: '600', fontSize: '14px', cursor: 'pointer', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <Icon name={tab.icon} size={16} color={mobileView === tab.id || (mobileView === 'detail' && tab.id === 'list') ? '#fff' : COLORS.textMuted} />
+                                    {tab.label}
+                                </button>
+                            ))}
+                        </nav>
+                    )}
+
+                    <main style={{ padding: '20px', maxWidth: '1400px', margin: '0 auto' }}>
+                        {isMobile && selectedInvestment && <InvestmentDetail investment={selectedInvestment} />}
+
+                        {((isMobile && mobileView === 'dashboard' && !selectedInvestment) || !isMobile) && (
+                            <div>
+                                <div style={{ display: 'grid', gap: '12px', marginBottom: '20px', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)' }}>
+                                    <StatCard title="VALOR TOTAL" value={formatCurrency(totals.totalValue)} subtitle={formatPercent(totals.totalGainPercent)} trend={totals.totalGainPercent} iconName="Wallet" color={COLORS.accent} />
+                                    <StatCard title="GANANCIA" value={formatCurrency(totals.totalGain)} subtitle={`Inv: ${formatCurrency(totals.totalCost)}`} trend={totals.totalGain} iconName="TrendingUp" color={totals.totalGain >= 0 ? COLORS.accent : COLORS.warning} />
+                                    <StatCard title="USA" value={formatCurrency(totals.usaValue)} subtitle={`${totals.usaPercent.toFixed(0)}%`} trend={1} iconName="Globe" color={COLORS.usa} />
+                                    <StatCard title="ESPAÑA" value={formatCurrency(totals.spainValue)} subtitle={`${totals.spainPercent.toFixed(0)}%`} trend={1} iconName="Building2" color={COLORS.spain} />
+                                </div>
+                                <div style={{ display: 'grid', gap: '16px', marginBottom: '20px', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr 1fr' }}>
+                                    <div style={{ background: COLORS.card, borderRadius: '16px', padding: '20px', border: `1px solid ${COLORS.border}` }}>
+                                        <h3 style={{ margin: '0 0 16px', fontSize: '14px', fontWeight: '600', color: COLORS.textMuted }}>Evolución</h3>
+                                        <ResponsiveContainer width="100%" height={180}>
+                                            <AreaChart data={historicalData}>
+                                                <defs><linearGradient id="grad" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={COLORS.accent} stopOpacity={0.3}/><stop offset="95%" stopColor={COLORS.accent} stopOpacity={0}/></linearGradient></defs>
+                                                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: COLORS.textMuted, fontSize: 11 }} />
+                                                <YAxis axisLine={false} tickLine={false} tick={{ fill: COLORS.textMuted, fontSize: 11 }} tickFormatter={(v) => `${(v/1000).toFixed(0)}k`} />
+                                                <Tooltip contentStyle={{ background: COLORS.cardHover, border: `1px solid ${COLORS.border}`, borderRadius: '8px', color: COLORS.text }} formatter={(v) => [formatCurrency(v), 'Valor']} />
+                                                <Area type="monotone" dataKey="value" stroke={COLORS.accent} strokeWidth={2} fill="url(#grad)" />
+                                            </AreaChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                    {!isMobile && (
+                                        <>
+                                            <div style={{ background: COLORS.card, borderRadius: '16px', padding: '20px', border: `1px solid ${COLORS.border}` }}>
+                                                <h3 style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: '600', color: COLORS.textMuted }}>Por Tipo</h3>
+                                                <ResponsiveContainer width="100%" height={140}>
+                                                    <PieChart><Pie data={pieData} cx="50%" cy="50%" innerRadius={35} outerRadius={55} paddingAngle={4} dataKey="value">{pieData.map((entry, i) => <Cell key={i} fill={entry.color} />)}</Pie></PieChart>
+                                                </ResponsiveContainer>
+                                                <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                                                    {pieData.map((item, i) => (<div key={i} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><div style={{ width: '8px', height: '8px', borderRadius: '2px', background: item.color }} /><span style={{ fontSize: '11px', color: COLORS.textMuted }}>{item.name}</span></div>))}
+                                                </div>
+                                            </div>
+                                            <div style={{ background: COLORS.card, borderRadius: '16px', padding: '20px', border: `1px solid ${COLORS.border}` }}>
+                                                <h3 style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: '600', color: COLORS.textMuted }}>Por Mercado</h3>
+                                                <ResponsiveContainer width="100%" height={140}>
+                                                    <PieChart><Pie data={marketPieData} cx="50%" cy="50%" innerRadius={35} outerRadius={55} paddingAngle={4} dataKey="value">{marketPieData.map((entry, i) => <Cell key={i} fill={entry.color} />)}</Pie></PieChart>
+                                                </ResponsiveContainer>
+                                                <div style={{ display: 'flex', justifyContent: 'center', gap: '12px' }}>
+                                                    {marketPieData.map((item, i) => (<div key={i} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><div style={{ width: '8px', height: '8px', borderRadius: '2px', background: item.color }} /><span style={{ fontSize: '11px', color: COLORS.textMuted }}>{item.name}</span></div>))}
+                                                </div>
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {((isMobile && mobileView === 'list' && !selectedInvestment) || !isMobile) && (
+                            <div style={{ background: COLORS.card, borderRadius: '16px', padding: '20px', border: `1px solid ${COLORS.border}` }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                        <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '700' }}>Inversiones</h3>
+                                        <span style={{ color: COLORS.textMuted, fontSize: '13px' }}>{filteredInvestments.length} activos</span>
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: COLORS.bg, borderRadius: '12px', border: `1px solid ${COLORS.border}` }}>
+                                        <Icon name="Search" size={18} color={COLORS.textMuted} />
+                                        <input type="text" placeholder="Buscar..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ background: 'transparent', border: 'none', outline: 'none', color: COLORS.text, fontSize: '15px', flex: 1 }} />
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '8px', overflowX: 'auto' }}>
+                                        <select value={filterType} onChange={(e) => setFilterType(e.target.value)} style={{ padding: '10px 14px', background: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: '10px', color: COLORS.text, fontSize: '14px', cursor: 'pointer', minWidth: '120px' }}>
+                                            <option value="all">Todos</option>
+                                            <option value="stocks">Acciones</option>
+                                            <option value="etfs">ETFs</option>
+                                            <option value="funds">Fondos</option>
+                                        </select>
+                                        <select value={filterMarket} onChange={(e) => setFilterMarket(e.target.value)} style={{ padding: '10px 14px', background: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: '10px', color: COLORS.text, fontSize: '14px', cursor: 'pointer', minWidth: '120px' }}>
+                                            <option value="all">Mercados</option>
+                                            <option value="usa">🇺🇸 USA</option>
+                                            <option value="spain">🇪🇸 España</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                {isMobile ? (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                        {filteredInvestments.map(inv => (<InvestmentCard key={inv.id} investment={inv} onClick={() => { setSelectedInvestment(inv); setMobileView('detail'); }} />))}
+                                        {filteredInvestments.length === 0 && <div style={{ textAlign: 'center', padding: '40px', color: COLORS.textMuted }}>No hay inversiones</div>}
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr 1fr auto', gap: '16px', padding: '12px 16px', color: COLORS.textMuted, fontSize: '12px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: `1px solid ${COLORS.border}`, marginBottom: '8px' }}>
+                                            <span>Activo</span><span>Cantidad</span><span>P. Medio</span><span>P. Actual</span><span>Valor</span><span>Ganancia</span><span></span>
+                                        </div>
+                                        {filteredInvestments.map(inv => {
+                                            const { gain, gainPercent } = getInvestmentGain(inv);
+                                            const convertedValue = convertAmount(inv.currentPrice * inv.quantity, inv.currency);
+                                            const convertedGain = convertAmount(gain, inv.currency);
+                                            return (
+                                                <div key={inv.id} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr 1fr auto', gap: '16px', padding: '14px 16px', background: COLORS.bg, borderRadius: '12px', alignItems: 'center', border: `1px solid ${COLORS.border}`, marginBottom: '8px' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                                        <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: inv.type === 'stocks' ? COLORS.stocks : inv.type === 'etfs' ? COLORS.etfs : COLORS.funds, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: '700', color: '#fff' }}>{inv.ticker.slice(0, 3)}</div>
+                                                        <div>
+                                                            <div style={{ fontWeight: '600', fontSize: '14px' }}>{inv.name}</div>
+                                                            <div style={{ color: COLORS.textMuted, fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}><span>{inv.ticker}</span><span>{inv.market === 'usa' ? '🇺🇸' : '🇪🇸'}</span></div>
+                                                        </div>
+                                                    </div>
+                                                    <div style={{ fontWeight: '500' }}>{inv.quantity}</div>
+                                                    <div style={{ color: COLORS.textMuted }}>{inv.currency === 'USD' ? '$' : '€'}{inv.avgPrice.toFixed(2)}</div>
+                                                    <div style={{ fontWeight: '500' }}>{inv.currency === 'USD' ? '$' : '€'}{inv.currentPrice.toFixed(2)}</div>
+                                                    <div style={{ fontWeight: '600' }}>{formatCurrency(convertedValue)}</div>
+                                                    <div style={{ color: gain >= 0 ? COLORS.accent : COLORS.warning, fontWeight: '600' }}>
+                                                        <div>{formatCurrency(convertedGain)}</div>
+                                                        <div style={{ fontSize: '12px' }}>{formatPercent(gainPercent)}</div>
+                                                    </div>
+                                                    <div style={{ display: 'flex', gap: '6px' }}>
+                                                        <button onClick={() => { setEditingInvestment(inv); setShowAddModal(true); }} style={{ background: 'transparent', border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '8px', cursor: 'pointer', color: COLORS.textMuted }}><Icon name="Edit2" size={16} color={COLORS.textMuted} /></button>
+                                                        <button onClick={() => setInvestments(investments.filter(i => i.id !== inv.id))} style={{ background: 'transparent', border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '8px', cursor: 'pointer', color: COLORS.textMuted }}><Icon name="Trash2" size={16} color={COLORS.textMuted} /></button>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                        {filteredInvestments.length === 0 && <div style={{ textAlign: 'center', padding: '40px', color: COLORS.textMuted }}>No hay inversiones con los filtros actuales</div>}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </main>
+                    {showAddModal && <AddEditModal />}
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<InvestmentTracker />);
+    </script>
+</body>
+</html>
